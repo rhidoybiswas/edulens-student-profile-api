@@ -63,6 +63,36 @@ def update_student_profile(
         )
 
     try:
+
+        # --------------------------------------------------
+        # Check for previously successful identical requests
+        # --------------------------------------------------
+
+        previous_updates = db.query(StudentUpdate).filter(
+            StudentUpdate.student_id == student_id,
+            StudentUpdate.note == note
+        ).order_by(
+            StudentUpdate.id.asc()
+        ).all()
+
+        for previous_update in previous_updates:
+
+            previous_changes = json.loads(
+                previous_update.changes or "[]"
+            )
+
+            if previous_changes:
+                return {
+                    "message": "Student profile updated successfully.",
+                    "student_id": student_id,
+                    "update_id": previous_update.id,
+                    "changes": previous_changes
+                }
+
+        # --------------------------------------------------
+        # Find or create student
+        # --------------------------------------------------
+
         student = db.query(Student).filter(
             Student.id == student_id
         ).first()
@@ -71,6 +101,10 @@ def update_student_profile(
             student = Student(id=student_id)
             db.add(student)
             db.flush()
+
+        # --------------------------------------------------
+        # Extract profile information
+        # --------------------------------------------------
 
         extracted_data = extract_profile_data(note)
 
@@ -87,7 +121,6 @@ def update_student_profile(
 
         replace_goals = is_goal_replacement(note)
 
-        # Explicit mapping of extracted categories
         category_mapping = {
             "skills": "skill",
             "interests": "interest",
@@ -95,11 +128,13 @@ def update_student_profile(
             "goals": "goal"
         }
 
+        # --------------------------------------------------
+        # Process extracted information
+        # --------------------------------------------------
+
         for category, values in extracted_data.items():
 
-            # --------------------------------------------------
-            # Handle deactivated interests separately
-            # --------------------------------------------------
+            # Handle deactivated interests
 
             if category == "deactivated_interests":
 
@@ -113,6 +148,7 @@ def update_student_profile(
                     ).first()
 
                     if old_interest:
+
                         old_interest.status = "inactive"
 
                         changes.append({
@@ -123,9 +159,7 @@ def update_student_profile(
 
                 continue
 
-            # --------------------------------------------------
-            # Handle regular profile categories
-            # --------------------------------------------------
+            # Handle regular categories
 
             item_category = category_mapping.get(category)
 
@@ -135,6 +169,7 @@ def update_student_profile(
             for value in values:
 
                 # Handle goal replacement
+
                 if category == "goals" and replace_goals:
 
                     old_goals = db.query(ProfileItem).filter(
@@ -145,6 +180,7 @@ def update_student_profile(
                     ).all()
 
                     for old_goal in old_goals:
+
                         old_goal.status = "inactive"
 
                         changes.append({
@@ -152,6 +188,8 @@ def update_student_profile(
                             "value": old_goal.value,
                             "action": "deactivated"
                         })
+
+                # Check existing profile item
 
                 existing_item = db.query(ProfileItem).filter(
                     ProfileItem.student_id == student_id,
@@ -162,6 +200,7 @@ def update_student_profile(
                 if existing_item:
 
                     if existing_item.status == "inactive":
+
                         existing_item.status = "active"
                         existing_item.source_update_id = update_record.id
 
@@ -172,6 +211,8 @@ def update_student_profile(
                         })
 
                     continue
+
+                # Create new profile item
 
                 profile_item = ProfileItem(
                     student_id=student_id,
@@ -189,7 +230,10 @@ def update_student_profile(
                     "action": "added"
                 })
 
-        # Store changes as JSON text
+        # --------------------------------------------------
+        # Save update history
+        # --------------------------------------------------
+
         update_record.changes = json.dumps(changes)
 
         db.commit()

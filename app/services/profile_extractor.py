@@ -54,8 +54,9 @@ def extract_profile_data(note: str) -> dict:
     )
 
     result["experiences"] = [
-        item.strip().capitalize()
+        item.strip()[0].upper() + item.strip()[1:]
         for item in experiences
+        if item.strip()
     ]
 
     # 3. Extract deactivated interests
@@ -95,7 +96,8 @@ def extract_profile_data(note: str) -> dict:
 
     # 5. Extract career goals
     goal_pattern = (
-        r"\b(?:want|aim|planning|looking)"
+        r"\b(?:now\s+)?"
+        r"(?:want|aim|planning|looking)"
         r"\s+(?:to\s+)?"
         r"(?:a\s+|an\s+|the\s+)?"
         r"([^,.!?]+)"
